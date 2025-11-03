@@ -1,5 +1,12 @@
-import { analyzeSentiment, analyzeNER, analyzeSpam, detectLinks, detectPromotionalKeywords } from "../utils/huggingfaceClient.js";
+import {
+  analyzeSentiment,
+  analyzeNER,
+  analyzeSpam,
+  detectLinks,
+  detectPromotionalKeywords
+} from "../utils/huggingfaceClient.js";
 import { detectAIContent } from "../utils/geminiClient.js";
+import Batch from "../models/Batch.js";
 import ReviewLog from "../models/ReviewLog.js";
 
 // ----------------------------
@@ -65,18 +72,27 @@ function ratingSentimentPenalty(rating, sentimentLabel) {
 // ----------------------------
 export const analyzeReviews = async (req, res) => {
   try {
-    const { reviews } = req.body;
-    if (!reviews || !Array.isArray(reviews)) {
+    const { batch_name, reviews } = req.body;
+
+    if (!batch_name || !reviews || !Array.isArray(reviews)) {
       return res.status(400).json({ status: "error", message: "Invalid input format" });
     }
 
-    console.log(`Received ${reviews.length} reviews for analysis...`);
+    console.log(`Received batch "${batch_name}" with ${reviews.length} reviews...`);
+
+    // Step 1: Create Batch Entry
+    const batch = await Batch.create({
+      batch_name,
+      total_reviews: reviews.length,
+      status: "Processing",
+    });
+
     const startTime = Date.now();
 
+    // Step 2: Process each review
     const results = await Promise.allSettled(
       reviews.map(async (r) => {
         const { username, feedback, rating } = r;
-        console.log(`\nAnalyzing Review by: ${username}`);
         const modelStart = Date.now();
 
         const [sentimentRes, nerRes, aiRes, spamRes] = await Promise.allSettled([
@@ -103,7 +119,6 @@ export const analyzeReviews = async (req, res) => {
 
         const linkData = detectLinks(feedback);
         const promoData = detectPromotionalKeywords(feedback);
-
         const ratingPenalty = ratingSentimentPenalty(rating, sentiment);
 
         const authenticityScore = computeAuthenticity(
@@ -118,23 +133,18 @@ export const analyzeReviews = async (req, res) => {
 
         const finalStatus = getFinalStatus(authenticityScore);
 
-        const explanation = [];
-        if (aiDetection.ai_probability > 0.7) explanation.push(`High AI probability (${aiDetection.ai_probability.toFixed(2)})`);
-        if (linkData.has_link) explanation.push("Contains link");
-        if (promoData.is_promotional) explanation.push("Contains promotional keywords");
-        if (ratingPenalty > 0) explanation.push("Rating-Sentiment mismatch");
-
         const totalRuntime = Date.now() - modelStart;
 
-        const processed = {
+        // Step 3: Save review with batch reference
+        await ReviewLog.create({
           username,
           rating,
           feedback,
           sentiment: { label: sentiment, score: sentimentScore },
-          rating_sentiment_consistency: ratingPenalty === 0 ? "consistent" : "inconsistent",
+          rating_sentiment_consistency: ratingPenalty > 0 ? "inconsistent" : "consistent",
           named_entities: {
             count: namedEntities.length,
-            list: namedEntities,
+            list: namedEntities.map(e => e.word),
             classification: classifyFeedbackByNER(namedEntities),
             raw_output: nerData
           },
@@ -142,43 +152,42 @@ export const analyzeReviews = async (req, res) => {
           spam_detection: spamData,
           link_detection: linkData,
           promotional_keywords: promoData,
-          authenticity: { score: authenticityScore, status: finalStatus, explanation },
-          runtime_ms: { total: totalRuntime, since_server_start: Date.now() - startTime }
-        };
-
-        console.log("Processed Result:", processed);
-
-        await ReviewLog.create({
-          username,
-          rating,
-          feedback,
-          sentiment,
-          sentiment_score: sentimentScore,
-          named_entities: namedEntities,
-          ai_detection: aiDetection,
-          spam_detection: spamData,
-          link_detection: linkData,
-          promotional_keywords: promoData,
-          authenticity_score: authenticityScore,
-          final_status: finalStatus,
-          explanation,
+          authenticity: {score: authenticityScore, status: finalStatus},
+          batch_id: batch._id,
           model_runtime_ms: totalRuntime
         });
 
-        return processed;
+        return { username, finalStatus, authenticityScore };
       })
     );
 
-    const summary = results.filter(r => r.status === "fulfilled").map(r => r.value);
-    const totalDuration = Date.now() - startTime;
+    // Step 4: Compute batch summary
+    const successful = results.filter(r => r.status === "fulfilled").map(r => r.value);
+    const genuineCount = successful.filter(r => r.finalStatus === "highly_authentic" || r.finalStatus === "moderately_authentic").length;
+    const suspiciousCount = successful.filter(r => r.finalStatus === "suspicious").length;
+    const total = successful.length;
 
-    console.log(`\nAnalysis completed for ${summary.length} reviews in ${totalDuration}ms`);
+    const genuinePercentage = ((genuineCount / total) * 100).toFixed(2);
+    const suspiciousPercentage = ((suspiciousCount / total) * 100).toFixed(2);
+
+    // Step 5: Update batch summary
+    await Batch.findByIdAndUpdate(batch._id, {
+      status: "Completed",
+      genuine_percentage: genuinePercentage,
+      suspicious_percentage: suspiciousPercentage,
+    });
+
+    const totalDuration = Date.now() - startTime;
 
     return res.status(200).json({
       status: "success",
-      total_reviews: summary.length,
+      batch_name,
+      total_reviews: total,
+      genuine_percentage: genuinePercentage,
+      suspicious_percentage: suspiciousPercentage,
       total_runtime_ms: totalDuration,
-      results: summary
+      successful,
+      successful_count: successful.length,
     });
 
   } catch (error) {
