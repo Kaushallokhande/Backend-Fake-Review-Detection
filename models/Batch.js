@@ -1,6 +1,10 @@
 import mongoose from "mongoose";
 
 const BatchSchema = new mongoose.Schema({
+    user: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+    },
     batch_name: {
         type: String,
         required: true

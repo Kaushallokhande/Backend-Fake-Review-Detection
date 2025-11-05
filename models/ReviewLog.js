@@ -1,6 +1,10 @@
 import mongoose from "mongoose";
 
 const ReviewLogSchema = new mongoose.Schema({
+  user: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User"
+  },
   username: String,
   rating: Number,
   feedback: String,

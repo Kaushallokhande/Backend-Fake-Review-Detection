@@ -4,6 +4,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import reviewRoute from "./routes/reviewRoutes.js";
 import batchRoute from "./routes/batchRoutes.js";
+import userRoutes from "./routes/userRoutes.js";
 
 dotenv.config();
 const app = express();
@@ -24,6 +25,7 @@ mongoose
 
 app.use("/batch", batchRoute);
 app.use("/reviews", reviewRoute);
+app.use("/users", userRoutes);
 
 app.get("/health", (req, res) => {
   res.send("Server is healthy");
