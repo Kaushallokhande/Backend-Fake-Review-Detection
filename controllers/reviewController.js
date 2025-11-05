@@ -84,7 +84,7 @@ export const analyzeReviews = async (req, res) => {
     const batch = await Batch.create({
       batch_name,
       total_reviews: reviews.length,
-      status: "Processing",
+      status: "Pending",
     });
 
     const startTime = Date.now();

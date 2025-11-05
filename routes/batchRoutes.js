@@ -9,6 +9,8 @@ import {
 const router = express.Router();
 
 router.post("/", createBatch);
+
+
 router.get("/", getAllBatches);
 router.get("/:id", getBatchById);
 router.delete("/:id", deleteBatchById); 
