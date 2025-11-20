@@ -83,7 +83,7 @@ export async function analyzeNER(text) {
       // console.log("Extracted Entities:", entities);
 
       return entities;
-    } 
+    }
     catch (error) {
       console.error("NER analysis error:", error.response?.data || error.message);
       return [];
@@ -99,7 +99,7 @@ export async function analyzeSpam(text) {
   return withRetry(async () => {
     try {
       const res = await axios.post(
-        "https://api-inference.huggingface.co/models/unitary/toxic-bert",
+        "https://router.huggingface.co/hf-inference/models/unitary/toxic-bert",
         { inputs: text },
         { headers }
       );
@@ -107,8 +107,9 @@ export async function analyzeSpam(text) {
       const results = res.data[0];
       const topResult = results.reduce((highest, current) =>
         current.score > highest.score ? current : highest
-      , results[0]);
+        , results[0]);
 
+        
       return { label: topResult.label, score: topResult.score };
     } catch (error) {
       console.error("Spam detection error:", error.message);
