@@ -109,8 +109,13 @@ export async function analyzeSpam(text) {
         current.score > highest.score ? current : highest
         , results[0]);
 
-        
-      return { label: topResult.label, score: topResult.score };
+      console.log(topResult.label, topResult.score);
+
+      return {
+        label: topResult.label,
+        score: Number((topResult.score * 100).toFixed(1))
+      };
+
     } catch (error) {
       console.error("Spam detection error:", error.message);
       return { label: "UNKNOWN", score: 0 };
